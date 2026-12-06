@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import struct
 import subprocess
@@ -86,13 +87,24 @@ def run(args):
     # A stable entry per input avoids accumulating a new file on every visit.
     key = hashlib.sha256(os.fsencode(str(source))).hexdigest()[:20]
     status = root / ("打开影像-" + key + ".html")
+    receipt = status.with_suffix(".json")
+    library = root / "CT影像对照资料"
+    if args.shortcut:
+        if not receipt.is_file():
+            raise ValueError("请先打开这组影像，再创建快捷方式。")
+        case_id = json.loads(receipt.read_text(encoding="utf8"))["caseId"]
+        if not isinstance(case_id, str) or not re.fullmatch(r"[0-9a-f]{64}", case_id):
+            raise ValueError("此病例的启动记录无效，请重新打开原片。")
+        program = install(root)
+        subprocess.run([sys.executable, "-X", "utf8", str(program / "open_ct.py"),
+                        "--library", str(library), "--case-id", case_id, "--shortcut"], check=True)
+        return
     page(status, "正在准备患者版，完成后此窗口会自动显示影像。")
     print("正在打开本机阅片窗口。", flush=True)
     requested = webbrowser.open(status.as_uri(), new=1)
     try:
         program = install(root)
         page(status, "正在准备计算环境并导入原片，完成后会自动进入阅片。")
-        library = root / "CT影像对照资料"
         cmd = [sys.executable, "-X", "utf8", str(program / "open_ct.py"), "--library", str(library), "--no-browser", str(source)]
         response = subprocess.run(cmd, stdout=subprocess.PIPE, check=True, encoding="utf8")
         result = json.loads(response.stdout)
@@ -110,10 +122,13 @@ def run(args):
             count = len(json.load(reply)["studies"])
         if not count or count != result["studyCount"]:
             raise ValueError("本次检查清单尚未完整。")
+        temp = receipt.with_suffix("." + uuid.uuid4().hex + ".tmp")
+        temp.write_text(json.dumps({"caseId": result["caseId"]}), encoding="utf8")
+        temp.replace(receipt)
         page(status, "影像已就绪。", url=url)
         if not requested:
             webbrowser.open(url, new=1)
-        print(f"[打开我的 CT]({url})", flush=True)
+        print(f"装好了，点击[在你的浏览器打开]({url})。需要我在桌面建一个双击即开的快捷方式吗？", flush=True)
     except Exception as exc:
         page(status, f"打开失败：{exc}", failed=True)
         raise
@@ -123,6 +138,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
     parser.add_argument("--install-dir", type=Path)
+    parser.add_argument("--shortcut", action="store_true", help="为已打开的这组影像创建桌面快捷方式")
     try:
         run(parser.parse_args())
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
