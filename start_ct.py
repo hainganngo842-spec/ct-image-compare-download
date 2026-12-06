@@ -1,7 +1,6 @@
 """Install the official patient release and open a local CT exam."""
 import argparse
 import hashlib
-import html
 import json
 import os
 from pathlib import Path
@@ -14,7 +13,6 @@ import sys
 import tempfile
 import urllib.request
 import uuid
-import webbrowser
 import zipfile
 from urllib.parse import urlsplit
 
@@ -57,22 +55,6 @@ def install(root):
     return dest
 
 
-def page(path, message, url=None, failed=False):
-    esc = html.escape
-    refresh = "" if failed else '<meta http-equiv="refresh" content="2">'
-    link = ""
-    if url:
-        refresh = f'<meta http-equiv="refresh" content="0;url={esc(url, quote=True)}">'
-        link = f'<p><a href="{esc(url, quote=True)}">打开本次 CT 影像</a></p>'
-    content = ('<!doctype html><html lang="zh-CN"><meta charset="utf-8">' + refresh +
-               '<title>CT影像对照</title><style>body{background:#151f28;color:#ecf2f7;'
-               'font:18px system-ui;max-width:44em;margin:15vh auto;padding:1rem}a{color:#93c9ed}</style>'
-               '<h1>CT影像对照</h1><p>' + esc(message) + '</p>' + link + '</html>')
-    temp = path.with_suffix("." + uuid.uuid4().hex + ".tmp")
-    temp.write_text(content, encoding="utf8")
-    temp.replace(path)
-
-
 def run(args):
     if args.install_dir is not None:
         root = args.install_dir.expanduser().resolve()
@@ -86,8 +68,7 @@ def run(args):
     root.mkdir(parents=True, exist_ok=True)
     # A stable entry per input avoids accumulating a new file on every visit.
     key = hashlib.sha256(os.fsencode(str(source))).hexdigest()[:20]
-    status = root / ("打开影像-" + key + ".html")
-    receipt = status.with_suffix(".json")
+    receipt = root / ("打开影像-" + key + ".json")
     library = root / "CT影像对照资料"
     if args.shortcut:
         if not receipt.is_file():
@@ -99,39 +80,28 @@ def run(args):
         subprocess.run([sys.executable, "-X", "utf8", str(program / "open_ct.py"),
                         "--library", str(library), "--case-id", case_id, "--shortcut"], check=True)
         return
-    page(status, "正在准备患者版，完成后此窗口会自动显示影像。")
-    print("正在打开本机阅片窗口。", flush=True)
-    requested = webbrowser.open(status.as_uri(), new=1)
-    try:
-        program = install(root)
-        page(status, "正在准备计算环境并导入原片，完成后会自动进入阅片。")
-        cmd = [sys.executable, "-X", "utf8", str(program / "open_ct.py"), "--library", str(library), "--no-browser", str(source)]
-        response = subprocess.run(cmd, stdout=subprocess.PIPE, check=True, encoding="utf8")
-        result = json.loads(response.stdout)
-        url = result["url"]
-        parsed = urlsplit(url)
-        if parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or not parsed.port:
-            raise ValueError("启动器返回的本机地址无效。")
-        loop = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with loop.open(url.rstrip("/") + "/health", timeout=10) as reply:
-            health = json.load(reply)
-        case = library / "cases" / result["caseId"]
-        if health.get("status") != "ready" or health.get("appId") != "ct-image-compare" or Path(health["caseRoot"]).resolve() != case.resolve():
-            raise ValueError("当前地址与本次病例不一致。")
-        with loop.open(url.rstrip("/") + "/api/manifest", timeout=10) as reply:
-            count = len(json.load(reply)["studies"])
-        if not count or count != result["studyCount"]:
-            raise ValueError("本次检查清单尚未完整。")
-        temp = receipt.with_suffix("." + uuid.uuid4().hex + ".tmp")
-        temp.write_text(json.dumps({"caseId": result["caseId"]}), encoding="utf8")
-        temp.replace(receipt)
-        page(status, "影像已就绪。", url=url)
-        if not requested:
-            webbrowser.open(url, new=1)
-        print(f"装好了，点击[在你的浏览器打开]({url})。需要我在桌面建一个双击即开的快捷方式吗？", flush=True)
-    except Exception as exc:
-        page(status, f"打开失败：{exc}", failed=True)
-        raise
+    program = install(root)
+    cmd = [sys.executable, "-X", "utf8", str(program / "open_ct.py"), "--library", str(library), "--no-browser", str(source)]
+    response = subprocess.run(cmd, stdout=subprocess.PIPE, check=True, encoding="utf8")
+    result = json.loads(response.stdout)
+    url = result["url"]
+    parsed = urlsplit(url)
+    if parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or not parsed.port:
+        raise ValueError("启动器返回的本机地址无效。")
+    loop = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with loop.open(url.rstrip("/") + "/health", timeout=10) as reply:
+        health = json.load(reply)
+    case = library / "cases" / result["caseId"]
+    if health.get("status") != "ready" or health.get("appId") != "ct-image-compare" or Path(health["caseRoot"]).resolve() != case.resolve():
+        raise ValueError("当前地址与本次病例不一致。")
+    with loop.open(url.rstrip("/") + "/api/manifest", timeout=10) as reply:
+        count = len(json.load(reply)["studies"])
+    if not count or count != result["studyCount"]:
+        raise ValueError("本次检查清单尚未完整。")
+    temp = receipt.with_suffix("." + uuid.uuid4().hex + ".tmp")
+    temp.write_text(json.dumps({"caseId": result["caseId"]}), encoding="utf8")
+    temp.replace(receipt)
+    print(f"装好了，点击[在你的浏览器打开]({url})。需要我在桌面建一个双击即开的快捷方式吗？", flush=True)
 
 
 if __name__ == "__main__":
