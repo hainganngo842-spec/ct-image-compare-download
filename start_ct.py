@@ -63,9 +63,6 @@ def run(args):
         candidates = [home / "CT影像对照患者版", home / "Documents" / "CT影像对照患者版"]
         root = next((path for path in candidates if (path / "CT影像对照资料").is_dir()), candidates[0])
     source = args.source.expanduser().resolve()
-    if not source.exists() or source.is_dir() and root.is_relative_to(source):
-        raise ValueError("请指定原片文件夹或 ZIP，安装目录应在原片目录之外。")
-    root.mkdir(parents=True, exist_ok=True)
     # A stable entry per input avoids accumulating a new file on every visit.
     key = hashlib.sha256(os.fsencode(str(source))).hexdigest()[:20]
     receipt = root / ("打开影像-" + key + ".json")
@@ -80,6 +77,11 @@ def run(args):
         subprocess.run([sys.executable, "-X", "utf8", str(program / "open_ct.py"),
                         "--library", str(library), "--case-id", case_id, "--shortcut"], check=True)
         return
+    if not source.exists():
+        raise ValueError("找不到指定的原片，请核对路径或重新连接原片所在的盘。")
+    if source.is_dir() and root.is_relative_to(source):
+        raise ValueError("请选择原片目录之外的安装位置。")
+    root.mkdir(parents=True, exist_ok=True)
     program = install(root)
     cmd = [sys.executable, "-X", "utf8", str(program / "open_ct.py"), "--library", str(library), "--no-browser", str(source)]
     response = subprocess.run(cmd, stdout=subprocess.PIPE, check=True, encoding="utf8")
