@@ -4,7 +4,7 @@
 
 把下面这句话发给有本地电脑操作权限的豆包或 WorkBuddy，把括号里的路径换成你的影像文件夹或 ZIP 的实际位置。
 
-> 请从 https://github.com/hainganngo842-spec/ct-image-compare-download 安装「CT影像对照」患者版，只用本地终端导入我的 CT 原片【替换为自己的 CT 文件夹或 ZIP 完整路径】。启动器返回链接后，把最后一行原样发给我就结束，我自己点击。不要打开浏览器、查看屏幕或申请操作我的电脑。
+> 请按 https://raw.githubusercontent.com/hainganngo842-spec/ct-image-compare-download/main/SKILL.md 的固定流程安装「CT影像对照」患者版，只用本地终端导入我的 CT 原片【替换为自己的 CT 文件夹或 ZIP 完整路径】。启动器返回链接后，把最后一行原样发给我就结束，我自己点击。不要打开浏览器、查看屏幕或申请操作我的电脑。
 
 ## 给豆包和 WorkBuddy
 
