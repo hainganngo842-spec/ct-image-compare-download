@@ -10,8 +10,8 @@
 
 | 电脑 | 下载 |
 | --- | --- |
-| Windows 64 位（Intel / AMD） | [下载 ZIP](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.1/ct-image-compare-windows-x64.zip) |
-| Mac（Apple 芯片） | [下载 ZIP](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.1/ct-image-compare-macos-arm64.zip) |
-| Mac（Intel） | [下载 ZIP](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.1/ct-image-compare-macos-x64.zip) |
+| Windows 64 位（Intel / AMD） | [下载 ZIP](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.2/ct-image-compare-windows-x64.zip) |
+| Mac（Apple 芯片） | [下载 ZIP](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.2/ct-image-compare-macos-arm64.zip) |
+| Mac（Intel） | [下载 ZIP](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.2/ct-image-compare-macos-x64.zip) |
 
-[下载校验文件](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.1/SHA256SUMS.txt)
+[下载校验文件](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.2/SHA256SUMS.txt)
