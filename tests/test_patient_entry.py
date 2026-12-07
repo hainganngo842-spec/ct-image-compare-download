@@ -56,7 +56,9 @@ class PatientEntryTests(unittest.TestCase):
         self.assertEqual(cmd[-1], str(self.source))
         self.startfile.assert_not_called()
         delivery = json.loads(self.stdout.getvalue())
-        self.assertEqual(set(delivery), {"localFile"})
+        self.assertEqual(delivery["doubaoTool"], "present_files")
+        self.assertEqual(delivery["name"], Path(delivery["localFile"]).name)
+        self.assertNotIn(self.url, self.stdout.getvalue())
         self.assertTrue(Path(delivery["localFile"]).is_file())
 
     def test_file_delivery_points_to_the_verified_viewer_on_both_platforms(self):
@@ -73,7 +75,11 @@ class PatientEntryTests(unittest.TestCase):
                     self.assertEqual(path.read_bytes(), f"[InternetShortcut]\r\nURL={self.url}\r\n".encode("ascii"))
                 else:
                     self.assertEqual(plistlib.loads(path.read_bytes()), {"URL": self.url})
-                self.assertEqual(set(delivery), {"localFile"})
+                self.assertEqual(delivery["name"], path.name)
+                for field in ("onDelivered", "onUnsupported"):
+                    self.assertNotIn(str(self.root), delivery[field])
+                    self.assertNotIn(self.url, delivery[field])
+                    self.assertEqual(len(delivery[field].splitlines()), 1)
                 self.assertFalse(self.startfile.called)
 
     def test_unverified_destination_cannot_create_a_link_or_file(self):

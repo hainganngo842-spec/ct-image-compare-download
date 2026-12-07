@@ -154,7 +154,14 @@ def run(args):
     }
     temp.write_text(json.dumps(record, indent=2), encoding="utf8")
     temp.replace(receipt)
-    print(json.dumps({"localFile": str(viewer_file)}, ensure_ascii=False), flush=True)
+    delivery = {
+        "localFile": str(viewer_file),
+        "name": viewer_file.name,
+        "doubaoTool": "present_files",
+        "onDelivered": "装好了，点击「打开 CT 影像」即可。需要我在桌面建一个双击即开的快捷方式吗？",
+        "onUnsupported": "影像已准备好，当前聊天不能一键打开系统默认浏览器。",
+    }
+    print(json.dumps(delivery, ensure_ascii=False), flush=True)
 
 
 if __name__ == "__main__":
