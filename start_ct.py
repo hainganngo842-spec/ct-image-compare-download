@@ -16,12 +16,12 @@ import uuid
 import zipfile
 from urllib.parse import urlsplit
 
-TAG = "v3.2-beta.2"
+TAG = "v3.2-beta.3"
 ASSETS = "https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/" + TAG
 HASHES = {
-    ("Windows", "x64"): ("windows-x64", "56c46855c0d108caee1affda0b73325ea35826044d0fbd7f4f10ce12a51cc317"),
-    ("Darwin", "x64"): ("macos-x64", "58d9b9ce69c58afa772d658995f6d8c1878dd5783ced7ccfdead7f3bfab0b9f8"),
-    ("Darwin", "arm64"): ("macos-arm64", "a300464157cfe58caf856602533799da1e395f637d0ff1e60b1315e45f1183c1"),
+    ("Windows", "x64"): ("windows-x64", "212f075fd285127d94f8f8891909ca64fbc3f6d417708d8bc5af6e27fa878b2f"),
+    ("Darwin", "x64"): ("macos-x64", "f2f03c08c8a875408eb7961aa0eb06191441ee73d01c0a85faa2d0d950d19536"),
+    ("Darwin", "arm64"): ("macos-arm64", "1ac70311ced2cbed8ac723eaa219dc5ede76fa18f0e5249df3577472352c1cc3"),
 }
 
 
@@ -55,6 +55,15 @@ def install(root):
     return dest
 
 
+def verify_served_viewer(program, health, loop, url):
+    viewer = (program / "skill" / "viewer").resolve()
+    if Path(health["applicationRoot"]).resolve() != viewer:
+        raise ValueError("阅片服务与本次安装的患者版不一致。")
+    with loop.open(url, timeout=10) as reply:
+        if reply.read() != (viewer / "dist" / "index.html").read_bytes():
+            raise ValueError("本机服务的页面与当前安装版本不一致。")
+
+
 def run(args):
     if args.install_dir is not None:
         root = args.install_dir.expanduser().resolve()
@@ -69,27 +78,33 @@ def run(args):
     library = root / "CT影像对照资料"
     if args.shortcut:
         if not receipt.is_file():
-            raise ValueError("请先打开这组影像，再创建快捷方式。")
+            raise ValueError("请先导入这组影像。")
         case_id = json.loads(receipt.read_text(encoding="utf8"))["caseId"]
         if not isinstance(case_id, str) or not re.fullmatch(r"[0-9a-f]{64}", case_id):
             raise ValueError("此病例的启动记录无效，请重新打开原片。")
-        program = install(root)
-        subprocess.run([sys.executable, "-X", "utf8", str(program / "open_ct.py"),
-                        "--library", str(library), "--case-id", case_id, "--shortcut"], check=True)
-        return
-    if not source.exists():
-        raise ValueError("找不到指定的原片，请核对路径或重新连接原片所在的盘。")
-    if source.is_dir() and root.is_relative_to(source):
-        raise ValueError("请选择原片目录之外的安装位置。")
-    root.mkdir(parents=True, exist_ok=True)
+        case_args = ["--case-id", case_id]
+    else:
+        if not source.exists():
+            raise ValueError("找不到指定的原片，请核对路径或重新连接原片所在的盘。")
+        if source.is_dir() and root.is_relative_to(source):
+            raise ValueError("请选择原片目录之外的安装位置。")
+        root.mkdir(parents=True, exist_ok=True)
+        case_args = [str(source)]
     program = install(root)
-    cmd = [sys.executable, "-X", "utf8", str(program / "open_ct.py"), "--library", str(library), "--no-browser", str(source)]
+    cmd = [sys.executable, "-X", "utf8", str(program / "open_ct.py"), "--library", str(library)]
+    if args.shortcut:
+        subprocess.run([*cmd, *case_args, "--shortcut"], check=True)
+        return
+    cmd.extend(["--chat-link", "--no-browser", *case_args])
     response = subprocess.run(cmd, stdout=subprocess.PIPE, check=True, encoding="utf8")
     result = json.loads(response.stdout)
     url = result["url"]
     parsed = urlsplit(url)
-    if parsed.scheme != "http" or parsed.hostname != "127.0.0.1" or not parsed.port:
+    if not parsed.port or url != f"http://127.0.0.1:{parsed.port}/":
         raise ValueError("启动器返回的本机地址无效。")
+    chat_url = result.get("chatUrl", "")
+    if not isinstance(chat_url, str) or not re.fullmatch(re.escape(url) + r"open#[0-9a-f]{64}", chat_url):
+        raise ValueError("启动器未生成本次病例的浏览器链接。")
     loop = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with loop.open(url.rstrip("/") + "/health", timeout=10) as reply:
         health = json.load(reply)
@@ -100,10 +115,11 @@ def run(args):
         count = len(json.load(reply)["studies"])
     if not count or count != result["studyCount"]:
         raise ValueError("本次检查清单尚未完整。")
+    verify_served_viewer(program, health, loop, url)
     temp = receipt.with_suffix("." + uuid.uuid4().hex + ".tmp")
     temp.write_text(json.dumps({"caseId": result["caseId"]}), encoding="utf8")
     temp.replace(receipt)
-    print(f"装好了，点击[在你的浏览器打开]({url})。需要我在桌面建一个双击即开的快捷方式吗？", flush=True)
+    print(f"装好了，点击[在系统默认浏览器打开 CT]({chat_url})。需要我在桌面建一个双击即开的快捷方式吗？", flush=True)
 
 
 if __name__ == "__main__":
