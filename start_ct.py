@@ -1,5 +1,6 @@
 """Install the official patient release and open a local CT exam."""
 import argparse
+from datetime import datetime, timezone
 import hashlib
 import json
 import os
@@ -96,8 +97,16 @@ def run(args):
         subprocess.run([*cmd, *case_args, "--shortcut"], check=True)
         return
     cmd.extend(["--chat-link", "--no-browser", *case_args])
+    initial_cases = {
+        index.parent.parent.name
+        for index in (library / "cases").glob("*/演示数据/影像索引.json")
+        if index.is_file()
+    }
     response = subprocess.run(cmd, stdout=subprocess.PIPE, check=True, encoding="utf8")
     result = json.loads(response.stdout)
+    case_id = result["caseId"]
+    if not isinstance(case_id, str) or not re.fullmatch(r"[0-9a-f]{64}", case_id):
+        raise ValueError("启动器返回的病例编号无效。")
     url = result["url"]
     parsed = urlsplit(url)
     if not parsed.port or url != f"http://127.0.0.1:{parsed.port}/":
@@ -108,7 +117,7 @@ def run(args):
     loop = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with loop.open(url.rstrip("/") + "/health", timeout=10) as reply:
         health = json.load(reply)
-    case = library / "cases" / result["caseId"]
+    case = library / "cases" / case_id
     if health.get("status") != "ready" or health.get("appId") != "ct-image-compare" or Path(health["caseRoot"]).resolve() != case.resolve():
         raise ValueError("当前地址与本次病例不一致。")
     with loop.open(url.rstrip("/") + "/api/manifest", timeout=10) as reply:
@@ -117,7 +126,15 @@ def run(args):
         raise ValueError("本次检查清单尚未完整。")
     verify_served_viewer(program, health, loop, url)
     temp = receipt.with_suffix("." + uuid.uuid4().hex + ".tmp")
-    temp.write_text(json.dumps({"caseId": result["caseId"]}), encoding="utf8")
+    record = {
+        "caseId": case_id,
+        "casePresentAtStart": case_id in initial_cases,
+        "verifiedAt": datetime.now(timezone.utc).isoformat(),
+        "packageVersion": TAG,
+        "studyCount": count,
+        "viewerUrl": url,
+    }
+    temp.write_text(json.dumps(record, indent=2), encoding="utf8")
     temp.replace(receipt)
     print(f"装好了，点击[在系统默认浏览器打开 CT]({chat_url})。需要我在桌面建一个双击即开的快捷方式吗？", flush=True)
 

@@ -65,6 +65,37 @@ class PatientEntryTests(unittest.TestCase):
             start_ct.run(self.args)
         self.assertEqual(self.stdout.getvalue(), "")
 
+    def test_each_request_verifies_again_and_records_prior_case_state(self):
+        start_ct.run(self.args)
+        receipt, = self.root.glob("打开影像-*.json")
+        first = json.loads(receipt.read_text(encoding="utf8"))
+        self.assertFalse(first["casePresentAtStart"])
+        index = self.case / "演示数据" / "影像索引.json"
+        index.parent.mkdir(parents=True)
+        index.write_text("{}")
+        start_ct.run(self.args)
+        second = json.loads(receipt.read_text(encoding="utf8"))
+        self.assertTrue(second["casePresentAtStart"])
+        self.assertEqual(second["caseId"], self.case_id)
+        self.assertEqual(second["studyCount"], 2)
+        self.assertEqual(second["viewerUrl"], self.url)
+        self.assertEqual(second["packageVersion"], start_ct.TAG)
+        self.assertTrue(second["verifiedAt"].endswith("+00:00"))
+        self.assertNotIn(self.chat_url, receipt.read_text(encoding="utf8"))
+        self.assertEqual(self.child.call_count, 2)
+        self.manifest["studies"] = []
+        with self.assertRaises(ValueError):
+            start_ct.run(self.args)
+        self.assertEqual(json.loads(receipt.read_text(encoding="utf8")), second)
+
+    def test_invalid_case_id_cannot_be_delivered(self):
+        result = json.loads(self.child.return_value.stdout)
+        result["caseId"] = "../foreign"
+        self.child.return_value.stdout = json.dumps(result)
+        with self.assertRaises(ValueError):
+            start_ct.run(self.args)
+        self.assertEqual(self.stdout.getvalue(), "")
+
     def test_unknown_server_or_stale_page_cannot_be_delivered(self):
         for served_root in (self.viewer, self.program.parent / "foreign"):
             with self.subTest(served_root=served_root), self.assertRaises(ValueError):
