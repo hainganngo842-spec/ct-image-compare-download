@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
 import re
 import shutil
 import struct
@@ -65,6 +66,25 @@ def verify_served_viewer(program, health, loop, url):
             raise ValueError("本机服务的页面与当前安装版本不一致。")
 
 
+def make_viewer_file(directory, url, system):
+    if system == "Windows":
+        target = directory / "打开 CT 影像.url"
+        contents = f"[InternetShortcut]\r\nURL={url}\r\n".encode("ascii")
+    elif system == "Darwin":
+        target = directory / "打开 CT 影像.webloc"
+        contents = plistlib.dumps({"URL": url})
+    else:
+        raise ValueError("本机阅片文件支持 Windows 和 macOS。")
+    directory.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix("." + uuid.uuid4().hex + ".tmp")
+    try:
+        temporary.write_bytes(contents)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+    return target
+
+
 def run(args):
     if args.install_dir is not None:
         root = args.install_dir.expanduser().resolve()
@@ -96,7 +116,7 @@ def run(args):
     if args.shortcut:
         subprocess.run([*cmd, *case_args, "--shortcut"], check=True)
         return
-    cmd.extend(["--chat-link", "--no-browser", *case_args])
+    cmd.extend(["--no-browser", *case_args])
     initial_cases = {
         index.parent.parent.name
         for index in (library / "cases").glob("*/演示数据/影像索引.json")
@@ -111,9 +131,6 @@ def run(args):
     parsed = urlsplit(url)
     if not parsed.port or url != f"http://127.0.0.1:{parsed.port}/":
         raise ValueError("启动器返回的本机地址无效。")
-    chat_url = result.get("chatUrl", "")
-    if not isinstance(chat_url, str) or not re.fullmatch(re.escape(url) + r"open#[0-9a-f]{64}", chat_url):
-        raise ValueError("启动器未生成本次病例的浏览器链接。")
     loop = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with loop.open(url.rstrip("/") + "/health", timeout=10) as reply:
         health = json.load(reply)
@@ -125,6 +142,7 @@ def run(args):
     if not count or count != result["studyCount"]:
         raise ValueError("本次检查清单尚未完整。")
     verify_served_viewer(program, health, loop, url)
+    viewer_file = make_viewer_file(root / "阅片入口" / case_id, url, platform.system())
     temp = receipt.with_suffix("." + uuid.uuid4().hex + ".tmp")
     record = {
         "caseId": case_id,
@@ -136,7 +154,7 @@ def run(args):
     }
     temp.write_text(json.dumps(record, indent=2), encoding="utf8")
     temp.replace(receipt)
-    print(f"装好了，点击[在系统默认浏览器打开 CT]({chat_url})。需要我在桌面建一个双击即开的快捷方式吗？", flush=True)
+    print(json.dumps({"localFile": str(viewer_file)}, ensure_ascii=False), flush=True)
 
 
 if __name__ == "__main__":
