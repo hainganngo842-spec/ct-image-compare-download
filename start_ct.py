@@ -17,12 +17,12 @@ import uuid
 import zipfile
 from urllib.parse import urlsplit
 
-TAG = "v3.2-beta.7"
+TAG = "v3.2-beta.8"
 ASSETS = "https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/" + TAG
 HASHES = {
-    ("Windows", "x64"): ("windows-x64", "eba32f8f904c5189d15a955b473846199efb349a20e0d664c3d4c1b21908cac0"),
-    ("Darwin", "x64"): ("macos-x64", "39da6c72442687ee976ba32e661f30c10ed54e2787ca26bc2568af051b5626ba"),
-    ("Darwin", "arm64"): ("macos-arm64", "ca18ed475637eba57ba179d07fb4c3b6a7d29d90f64b8480000c170de5494d1f"),
+    ("Windows", "x64"): ("windows-x64", "5d84c1d7e4b69740346fa641c5d3b448cfab145c5a2acc5d90770e4f81fb52c9"),
+    ("Darwin", "x64"): ("macos-x64", "4e7cbebcb235c69ed335f8f286b2c68add0ab9ae5174a1a642e45814a56ac4f7"),
+    ("Darwin", "arm64"): ("macos-arm64", "2e40123e3be0d5652df9352b394448fbfafa12a4883d47cbd0cca6abab96e59b"),
 }
 
 
