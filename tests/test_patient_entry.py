@@ -1,7 +1,6 @@
 """Run from the download repository: python -m unittest discover -s tests."""
 import io
 import json
-import plistlib
 from argparse import Namespace
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -47,50 +46,24 @@ class PatientEntryTests(unittest.TestCase):
         self.startfile = self.enterContext(patch.object(start_ct.os, "startfile", create=True))
         self.stdout = self.enterContext(redirect_stdout(io.StringIO()))
 
-    def test_returns_only_one_native_entry_without_launching_browser_or_creating_desktop_shortcut(self):
+    def test_returns_one_link_without_launching_browser_or_creating_shortcut(self):
         start_ct.run(self.args)
         cmd = self.child.call_args.args[0]
         self.assertIn("--no-browser", cmd)
-        self.assertNotIn("--chat-link", cmd)
         self.assertNotIn("--shortcut", cmd)
         self.assertEqual(cmd[-1], str(self.source))
         self.startfile.assert_not_called()
-        delivery = json.loads(self.stdout.getvalue())
-        self.assertEqual(delivery["doubaoTool"], "present_files")
-        self.assertEqual(delivery["name"], Path(delivery["localFile"]).name)
-        self.assertNotIn(self.url, self.stdout.getvalue())
-        self.assertTrue(Path(delivery["localFile"]).is_file())
+        self.assertEqual(self.stdout.getvalue().splitlines(), [
+            f"装好了，点击[在系统默认浏览器打开 CT]({self.chat_url})。需要我在桌面建一个双击即开的快捷方式吗？"
+        ])
 
-    def test_file_delivery_points_to_the_verified_viewer_on_both_platforms(self):
-        for system, suffix in [("Windows", ".url"), ("Darwin", ".webloc")]:
-            with self.subTest(system=system), patch.object(start_ct.platform, "system", return_value=system):
-                self.stdout.seek(0)
-                self.stdout.truncate()
-                start_ct.run(self.args)
-                delivery = json.loads(self.stdout.getvalue())
-                path = Path(delivery["localFile"])
-                self.assertEqual(path.parent, self.root / "阅片入口" / self.case_id)
-                self.assertEqual(path.suffix, suffix)
-                if system == "Windows":
-                    self.assertEqual(path.read_bytes(), f"[InternetShortcut]\r\nURL={self.url}\r\n".encode("ascii"))
-                else:
-                    self.assertEqual(plistlib.loads(path.read_bytes()), {"URL": self.url})
-                self.assertEqual(delivery["name"], path.name)
-                for field in ("onDelivered", "onUnsupported"):
-                    self.assertNotIn(str(self.root), delivery[field])
-                    self.assertNotIn(self.url, delivery[field])
-                    self.assertEqual(len(delivery[field].splitlines()), 1)
-                self.assertFalse(self.startfile.called)
-
-    def test_unverified_destination_cannot_create_a_link_or_file(self):
-        data = json.loads(self.child.return_value.stdout)
-        for url in [self.url+"open", self.chat_url, "http://example.com:30000/", "http://127.0.0.1:30000/?case=2"]:
-            with self.subTest(url=url):
-                self.child.return_value.stdout = json.dumps(dict(data, url=url))
-                with self.assertRaises(ValueError):
-                    start_ct.run(self.args)
-                self.assertFalse((self.root / "阅片入口").exists())
-                self.assertEqual(self.stdout.getvalue(), "")
+    def test_a_regular_viewer_url_cannot_be_delivered_as_a_system_browser_link(self):
+        result = json.loads(self.child.return_value.stdout)
+        result["chatUrl"] = self.url
+        self.child.return_value.stdout = json.dumps(result)
+        with self.assertRaises(ValueError):
+            start_ct.run(self.args)
+        self.assertEqual(self.stdout.getvalue(), "")
 
     def test_each_request_verifies_again_and_records_prior_case_state(self):
         start_ct.run(self.args)

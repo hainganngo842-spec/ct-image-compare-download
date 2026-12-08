@@ -6,14 +6,14 @@
 
 > 请按 https://raw.githubusercontent.com/hainganngo842-spec/ct-image-compare-download/main/SKILL.md 帮我打开 CT，原片在【替换为自己的 CT 文件夹完整路径】。
 
-支持本地文件直接打开的聊天客户端可交付「打开 CT 影像」入口，点击后由系统打开病例。仅支持内置预览的客户端还需适配。
+装好后，点击聊天正文里的「在系统默认浏览器打开 CT」。本机阅片程序会请操作系统用默认浏览器打开这次导入的影像。
 
 支持 DICOM 文件夹或 ZIP。首次使用需要联网下载程序和计算依赖，病例库默认保存在程序目录旁边的「CT影像对照资料」。医生或其他人需要在自己的电脑上安装并打开自己持有的原片。
 
 | 电脑 | 下载 |
 | --- | --- |
-| Windows 64 位（Intel / AMD） | [下载 ZIP](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.3/ct-image-compare-windows-x64.zip) |
-| Mac（Apple 芯片） | [下载 ZIP](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.3/ct-image-compare-macos-arm64.zip) |
-| Mac（Intel） | [下载 ZIP](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.3/ct-image-compare-macos-x64.zip) |
+| Windows 64 位（Intel / AMD） | [下载 ZIP](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.5/ct-image-compare-windows-x64.zip) |
+| Mac（Apple 芯片） | [下载 ZIP](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.5/ct-image-compare-macos-arm64.zip) |
+| Mac（Intel） | [下载 ZIP](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.5/ct-image-compare-macos-x64.zip) |
 
-[下载校验文件](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.3/SHA256SUMS.txt)
+[下载校验文件](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.5/SHA256SUMS.txt)
