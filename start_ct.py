@@ -2,12 +2,12 @@
 import argparse
 from datetime import datetime, timezone
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import platform
 import re
-import shutil
 import struct
 import subprocess
 import sys
@@ -17,12 +17,12 @@ import uuid
 import zipfile
 from urllib.parse import urlsplit
 
-TAG = "v3.2-beta.6"
+TAG = "v3.2-beta.7"
 ASSETS = "https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/" + TAG
 HASHES = {
-    ("Windows", "x64"): ("windows-x64", "387eb7fb0026825d3d855b26308f9e35ecfae90189271f20445fb60dfed8982e"),
-    ("Darwin", "x64"): ("macos-x64", "460df24650485f72241c50361a7b4b0555b51ffe3e618c94467df8c64e90bfd8"),
-    ("Darwin", "arm64"): ("macos-arm64", "b8d5ad500c471d6e6513d4d5a1023851fca3d9736f2d03a61af1c3c41beee382"),
+    ("Windows", "x64"): ("windows-x64", "eba32f8f904c5189d15a955b473846199efb349a20e0d664c3d4c1b21908cac0"),
+    ("Darwin", "x64"): ("macos-x64", "39da6c72442687ee976ba32e661f30c10ed54e2787ca26bc2568af051b5626ba"),
+    ("Darwin", "arm64"): ("macos-arm64", "ca18ed475637eba57ba179d07fb4c3b6a7d29d90f64b8480000c170de5494d1f"),
 }
 
 
@@ -34,19 +34,19 @@ def install(root):
     if not target or sys.implementation.name != "cpython" or sys.version_info[:2] != (3, 13) or struct.calcsize("P") != 8:
         raise ValueError("请使用支持平台的 64 位 CPython 3.13。")
     name, digest = target
+    root = Path(root).resolve()
     dest = root / (TAG + "-" + name)
     if (dest / "open_ct.py").is_file():
         return dest
-    with tempfile.TemporaryDirectory(dir=root) as temp:
-        temp = Path(temp)
-        bundle = temp / "patient.zip"
-        with urllib.request.urlopen(f"{ASSETS}/ct-image-compare-{name}.zip", timeout=60) as src, bundle.open("wb") as dst:
-            shutil.copyfileobj(src, dst)
-        with bundle.open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != digest:
-                raise ValueError("下载的患者包校验失败，请重试。")
-        stage = temp / "program"
-        with zipfile.ZipFile(bundle) as z:
+    with urllib.request.urlopen(f"{ASSETS}/ct-image-compare-{name}.zip", timeout=60) as src:
+        raw = src.read()
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError("下载的患者包校验失败，请重试。")
+    # Keep the downloaded ZIP in memory so sandboxes that intercept file deletes
+    # across volumes cannot fail a completed install during temp cleanup.
+    with tempfile.TemporaryDirectory(dir=root, ignore_cleanup_errors=True) as temp:
+        stage = Path(temp) / "program"
+        with zipfile.ZipFile(io.BytesIO(raw)) as z:
             z.extractall(stage)
         try:
             stage.rename(dest)
@@ -71,7 +71,7 @@ def run(args):
     else:
         home = Path.home()
         candidates = [home / "CT影像对照患者版", home / "Documents" / "CT影像对照患者版"]
-        root = next((path for path in candidates if (path / "CT影像对照资料").is_dir()), candidates[0])
+        root = next((path for path in candidates if (path / "CT影像对照资料").is_dir()), candidates[0]).resolve()
     source = args.source.expanduser().resolve()
     # A stable entry per input avoids accumulating a new file on every visit.
     key = hashlib.sha256(os.fsencode(str(source))).hexdigest()[:20]

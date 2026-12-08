@@ -131,3 +131,25 @@ class PatientEntryTests(unittest.TestCase):
         cmd = self.child.call_args.args[0]
         self.assertEqual(cmd[-3:], ["--case-id", self.case_id, "--shortcut"])
         self.assertNotIn(str(self.source), cmd)
+
+
+class InstallTests(unittest.TestCase):
+    def test_install_extracts_in_memory_without_leaving_zip_and_tolerates_cleanup_errors(self):
+        import hashlib
+        import zipfile
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr("open_ct.py", "print('ok')\n")
+        payload = buf.getvalue()
+        digest = hashlib.sha256(payload).hexdigest()
+        with tempfile.TemporaryDirectory() as tmp:
+            install_root = Path(tmp) / "fresh-install"
+            install_root.mkdir()
+            with (patch.object(start_ct.platform, "system", return_value="Windows"),
+                  patch.object(start_ct.platform, "machine", return_value="AMD64"),
+                  patch.dict(start_ct.HASHES, {("Windows", "x64"): ("windows-x64", digest)}),
+                  patch.object(start_ct.urllib.request, "urlopen", return_value=io.BytesIO(payload)),
+                  patch("os.rmdir", side_effect=OSError(145, "Directory not empty"))):
+                dest = start_ct.install(install_root)
+            self.assertTrue((dest / "open_ct.py").is_file())
+            self.assertEqual(list(install_root.rglob("*.zip")), [])
