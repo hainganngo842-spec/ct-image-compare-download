@@ -94,6 +94,9 @@ def run(args):
     program = install(root)
     cmd = [sys.executable, "-X", "utf8", str(program / "open_ct.py"), "--library", str(library)]
     if args.shortcut:
+        shortcut_dir = getattr(args, "shortcut_dir", None)
+        if shortcut_dir:
+            cmd.extend(["--shortcut-dir", str(shortcut_dir.resolve())])
         subprocess.run([*cmd, *case_args, "--shortcut"], check=True)
         return
     cmd.extend(["--chat-link", "--no-browser", *case_args])
@@ -144,6 +147,7 @@ if __name__ == "__main__":
     parser.add_argument("source", type=Path)
     parser.add_argument("--install-dir", type=Path)
     parser.add_argument("--shortcut", action="store_true", help="为已打开的这组影像创建桌面快捷方式")
+    parser.add_argument("--shortcut-dir", type=Path, help=argparse.SUPPRESS)
     try:
         run(parser.parse_args())
     except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:

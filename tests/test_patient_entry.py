@@ -132,6 +132,14 @@ class PatientEntryTests(unittest.TestCase):
         self.assertEqual(cmd[-3:], ["--case-id", self.case_id, "--shortcut"])
         self.assertNotIn(str(self.source), cmd)
 
+    def test_opt_in_shortcut_honors_an_explicit_destination(self):
+        start_ct.run(self.args)
+        self.args.shortcut = True
+        self.args.shortcut_dir = self.root / "测试桌面"
+        start_ct.run(self.args)
+        cmd = self.child.call_args.args[0]
+        self.assertEqual(cmd[cmd.index("--shortcut-dir") + 1], str(self.args.shortcut_dir.resolve()))
+
 
 class InstallTests(unittest.TestCase):
     def test_install_extracts_in_memory_without_leaving_zip_and_tolerates_cleanup_errors(self):
