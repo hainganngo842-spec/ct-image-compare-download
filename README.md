@@ -8,12 +8,6 @@
 
 装好后，点击聊天正文里的「在系统默认浏览器打开 CT」。本机阅片程序会请操作系统用默认浏览器打开这次导入的影像。
 
-支持 DICOM 文件夹或 ZIP。首次使用需要联网下载程序和计算依赖，病例库默认保存在程序目录旁边的「CT影像对照资料」。医生或其他人需要在自己的电脑上安装并打开自己持有的原片。
+支持 DICOM 文件夹或 ZIP。首次使用会下载应用和自包含运行时，后续更新可以复用已下载的运行时。病例库和关注点默认保存在程序旁边的「CT影像对照资料」。医生或其他人可以在自己的电脑上打开他们持有的原片。
 
-| 电脑 | 下载 |
-| --- | --- |
-| Windows 64 位（Intel / AMD） | [下载 ZIP](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.8/ct-image-compare-windows-x64.zip) |
-| Mac（Apple 芯片） | [下载 ZIP](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.8/ct-image-compare-macos-arm64.zip) |
-| Mac（Intel） | [下载 ZIP](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.8/ct-image-compare-macos-x64.zip) |
-
-[下载校验文件](https://github.com/hainganngo842-spec/ct-image-compare-download/releases/download/v3.2-beta.8/SHA256SUMS.txt)
+支持 Windows 64 位（Intel / AMD）和 macOS（Apple 芯片 / Intel）。各平台的程序、运行时和 SHA-256 见[当前版本清单](./manifest.json)。

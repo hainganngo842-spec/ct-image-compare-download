@@ -1,114 +1,122 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $PSNativeCommandUseErrorActionPreference = $false
-if (!$args.Count) { throw '请传入原片文件夹或 ZIP 的完整路径。' }
 $patientArgs = $args
-$entry = 'https://raw.githubusercontent.com/hainganngo842-spec/ct-image-compare-download/main/start_ct.py'
-$uvRelease = 'https://github.com/astral-sh/uv/releases/download/0.13.13'
-$proxy = 'https://gh-proxy.org/'
-$pythonMirror = $proxy + 'https://github.com/astral-sh/python-build-standalone/releases/download'
-$check = 'import sys,struct; sys.exit(not (sys.implementation.name==''cpython'' and sys.version_info[:2]==(3,13) and struct.calcsize(''P'')==8))'
-
-function Test-PatientPython($Path, $Options = @()) {
-    if (!$Path -or $Path -like '*\Microsoft\WindowsApps\*') { return $false }
-    try {
-        & $Path @Options -I -c $check 2>$null | Out-Null
-        return $LASTEXITCODE -eq 0
-    } catch { return $false }
+$manifestSources = @(
+    'https://raw.githubusercontent.com/hainganngo842-spec/ct-image-compare-download/main/manifest.json?source=patient',
+    'https://api.github.com/repos/hainganngo842-spec/ct-image-compare-download/contents/manifest.json?ref=main'
+)
+function Physical-Path([string]$path) {
+    $full = [IO.Path]::GetFullPath($path).TrimEnd('\')
+    if ($full -eq [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($path)).TrimEnd('\')) { return "$full\" }
+    $parent = Physical-Path ([IO.Path]::GetDirectoryName($full))
+    $candidate = Join-Path $parent ([IO.Path]::GetFileName($full))
+    $item = Get-Item -LiteralPath $candidate -Force -ErrorAction SilentlyContinue
+    if ($item -and $item.Target) {
+        $target = [string](@($item.Target)[0])
+        if (![IO.Path]::IsPathRooted($target)) { $target = Join-Path $parent $target }
+        return [IO.Path]::GetFullPath($target)
+    }
+    return $candidate
 }
-
-function Get-ArchiveSha256($Path) {
-    $stream = [IO.File]::OpenRead($Path)
+function Get-Sha256($path) {
+    $stream = [IO.File]::OpenRead($path)
     $sha = [Security.Cryptography.SHA256]::Create()
-    try { return [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '') }
+    try { [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
     finally { $sha.Dispose(); $stream.Dispose() }
 }
-
-function Find-ManagedPython {
-    $ErrorActionPreference = 'Continue'
-    $path = & $uv --no-config python find --managed-python 3.13 2>$null
-    if ($LASTEXITCODE -eq 0) { return $path }
+function Release-Number([string]$value) {
+    if ($value -cnotmatch '^v(\d+)\.(\d+)-beta\.(\d+)$') { throw '患者版清单中的版本无效。' }
+    [version]::new([int]$Matches[1], [int]$Matches[2], [int]$Matches[3])
 }
-
-function Install-ManagedPython {
-    $ErrorActionPreference = 'Continue'
-    & $uv --no-config python install --managed-python --no-bin --no-registry @args 3.13 |
-        ForEach-Object { [Console]::Error.WriteLine($_) }
-    return $LASTEXITCODE
+function Read-Manifest($temp) {
+    $file = Join-Path $temp 'manifest.json'
+    $nonce = [guid]::NewGuid().ToString('N')
+    foreach ($address in $manifestSources) {
+        & curl.exe -q -fLs --proto '=https' --proto-redir '=https' --connect-timeout 4 --max-time 7 --max-filesize 65536 -H 'Cache-Control: no-cache' -H 'Accept: application/vnd.github.raw+json' -o $file "$address&fresh=$nonce"
+        if ($LASTEXITCODE -eq 0) {
+            try {
+                $data = [IO.File]::ReadAllText($file, [Text.Encoding]::UTF8) | ConvertFrom-Json
+                if ((Release-Number $data.version) -ge (Release-Number $data.minVersion) -and $data.platforms.'windows-x64') { return $data }
+            } catch {}
+        }
+    }
+    throw '无法读取当前患者版清单，请检查网络后重试。'
 }
-
-$runner = @()
-$launcher = Get-Command py.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-$python = Get-Command python.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-if (Test-PatientPython $launcher.Source @('-3.13')) { $runner = @($launcher.Source, '-3.13') }
-elseif (Test-PatientPython $python.Source) { $runner = @($python.Source) }
-
-$temp = Join-Path ([IO.Path]::GetTempPath()) ('ct-bootstrap-' + [guid]::NewGuid())
-$null = New-Item -ItemType Directory -Path $temp
-$previousEncoding = [Console]::OutputEncoding
+function Install-Archive($asset, [string]$name, [string]$destination, [string]$probe) {
+    if (!$asset -or $asset.file -cne $name -or $asset.sha256 -cnotmatch '^[a-f0-9]{64}$') { throw '患者版清单中的安装包校验信息无效。' }
+    $marker = Join-Path $destination '.package-sha256'
+    if ((Test-Path -LiteralPath (Join-Path $destination $probe) -PathType Leaf) -and
+        (Test-Path -LiteralPath $marker -PathType Leaf) -and
+        [IO.File]::ReadAllText($marker).Trim() -ceq $asset.sha256) { return }
+    if (Test-Path -LiteralPath $destination) { throw '发现未完成的安装，请换一个安装目录后重试。' }
+    $archive = Join-Path $temp $name
+    $valid = $false
+    foreach ($address in @($asset.urls) | Select-Object -First 3) {
+        if ($address -cnotmatch '^https://[^/\s]+/') { continue }
+        & curl.exe -q -fLs --proto '=https' --proto-redir '=https' --connect-timeout 4 --speed-time 6 --speed-limit 16384 --max-time 900 -o $archive $address
+        if ($LASTEXITCODE -eq 0 -and (Get-Sha256 $archive) -ceq $asset.sha256) { $valid = $true; break }
+    }
+    if (!$valid) { throw '无法下载或校验患者安装包，请检查网络后重试。' }
+    $stage = Join-Path $temp ([guid]::NewGuid().ToString('N'))
+    [IO.Compression.ZipFile]::ExtractToDirectory($archive, $stage)
+    if (!(Test-Path -LiteralPath (Join-Path $stage $probe) -PathType Leaf)) { throw '患者安装包缺少启动文件。' }
+    [IO.File]::WriteAllText((Join-Path $stage '.package-sha256'), $asset.sha256, [Text.Encoding]::ASCII)
+    [IO.Directory]::Move($stage, $destination)
+}
+$temp = $null
+$lock = $null
+$exitCode = 1
+$encoding = [Console]::OutputEncoding
 try {
     [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
-    if (!$runner.Count) {
-        $root = Join-Path $env:LOCALAPPDATA 'ct-image-compare'
-        $uvDir = Join-Path $root 'uv'
-        $uv = Join-Path $uvDir 'uv.exe'
-        $installed = Get-Command uv.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-        if (!(Test-Path -LiteralPath $uv -PathType Leaf) -and $installed) {
-            $versionText = & $installed.Source --version
-            if ($versionText -match '^uv (\d+\.\d+\.\d+)' -and [version]$Matches[1] -ge [version]'0.12.5') {
-                $uv = $installed.Source
-            }
-        }
-        if (!(Test-Path -LiteralPath $uv -PathType Leaf)) {
-            [Console]::Error.WriteLine('正在下载便携运行工具。')
-            $null = New-Item -ItemType Directory -Force -Path $uvDir
-            $name = 'uv-x86_64-pc-windows-msvc.zip'
-            $zip = Join-Path $temp $name
-            $digest = 'B656D0FEE47BFAC6D2656743C74131B248AAADCFA7359FA0B0C05B07D8ED576A'
-            $verified = $false
-            foreach ($address in @("$uvRelease/$name", "$proxy$uvRelease/$name")) {
-                & curl.exe --connect-timeout 8 --max-time 90 -fLsS -o $zip $address
-                if ($LASTEXITCODE -eq 0 -and (Get-ArchiveSha256 $zip) -eq $digest) {
-                    $verified = $true
-                    break
-                }
-            }
-            if (!$verified) { throw '便携运行工具下载或校验失败。请检查网络后重新打开影像。' }
-            Add-Type -AssemblyName System.IO.Compression.FileSystem
-            [IO.Compression.ZipFile]::ExtractToDirectory($zip, $temp)
-            $binary = Get-ChildItem -LiteralPath $temp -Filter uv.exe -Recurse -File | Select-Object -First 1
-            if (!$binary) { throw '便携运行工具缺少启动文件。' }
-            $staged = Join-Path $uvDir ('.uv-' + [guid]::NewGuid() + '.exe')
-            try {
-                [IO.File]::Copy($binary.FullName, $staged)
-                try { [IO.File]::Move($staged, $uv) }
-                catch [IO.IOException] { if (!(Test-Path -LiteralPath $uv -PathType Leaf)) { throw } }
-            } finally {
-                if (Test-Path -LiteralPath $staged) { Remove-Item -LiteralPath $staged -ErrorAction SilentlyContinue }
-            }
-        }
-        $env:UV_PYTHON_INSTALL_DIR = Join-Path $root 'python'
-        $env:UV_CACHE_DIR = Join-Path $root 'uv-cache'
-        $env:UV_HTTP_TIMEOUT = '20'
-        $env:UV_HTTP_RETRIES = '1'
-        $managed = Find-ManagedPython
-        if (!(Test-PatientPython $managed)) {
-            if ((Install-ManagedPython) -ne 0 -and (Install-ManagedPython --mirror $pythonMirror) -ne 0) {
-                throw 'Python 3.13 准备失败。请检查网络后重新打开影像。'
-            }
-            $managed = Find-ManagedPython
-        }
-        if (!(Test-PatientPython $managed)) { throw '找不到可用的 64 位 Python 3.13。' }
-        $runner = @((Resolve-Path -LiteralPath $managed).ProviderPath)
+    if (!$patientArgs.Count) { throw '请提供原片文件夹或 ZIP 的完整路径。' }
+    if ($env:PROCESSOR_ARCHITECTURE -notin 'AMD64','ARM64' -and $env:PROCESSOR_ARCHITEW6432 -ne 'AMD64') {
+        throw 'Windows 患者版需要支持 x64 程序的电脑。'
     }
-
-    $start = Join-Path $temp 'start_ct.py'
-    Invoke-WebRequest -UseBasicParsing $entry -TimeoutSec 30 -OutFile $start
-    $executable, $options = $runner
-    & $executable @options -X utf8 $start @patientArgs
-    $result = $LASTEXITCODE
+    $homeRoot = Join-Path $HOME 'CT影像对照患者版'
+    $documents = Join-Path (Join-Path $HOME 'Documents') 'CT影像对照患者版'
+    $root = if (!(Test-Path -LiteralPath (Join-Path $homeRoot 'CT影像对照资料')) -and (Test-Path -LiteralPath (Join-Path $documents 'CT影像对照资料'))) { $documents } else { $homeRoot }
+    $index = [Array]::IndexOf($patientArgs, '--install-dir')
+    if ($index -ge 0) {
+        if ($index + 1 -ge $patientArgs.Count) { throw '请提供完整的安装目录。' }
+        $root = $patientArgs[$index + 1]
+    }
+    $root = Physical-Path $root
+    if ($patientArgs[0] -notlike '--*' -and (Test-Path -LiteralPath $patientArgs[0] -PathType Container)) {
+        $source = Physical-Path $patientArgs[0]
+        if ($root -eq $source -or $root.StartsWith($source.TrimEnd('\') + '\',[StringComparison]::OrdinalIgnoreCase)) { throw '请选择原片目录之外的安装位置。' }
+    }
+    [IO.Directory]::CreateDirectory($root) | Out-Null
+    $temp = Join-Path $root ('.patient-stage-' + [guid]::NewGuid().ToString('N'))
+    [IO.Directory]::CreateDirectory($temp) | Out-Null
+    $manifest = Read-Manifest $temp
+    $assets = $manifest.platforms.'windows-x64'
+    if ($assets.runtime.sha256 -cnotmatch '^[a-f0-9]{64}$') { throw '患者版运行时校验信息无效。' }
+    $deadline = [DateTime]::UtcNow.AddSeconds(14)
+    while (!$lock) {
+        try { $lock = [IO.File]::Open((Join-Path $root '.patient-install.lock'), 'OpenOrCreate', 'ReadWrite', 'None') }
+        catch [IO.IOException] {
+            if ([DateTime]::UtcNow -ge $deadline) { throw '另一份患者版正在准备，请稍后重试。' }
+            Start-Sleep -Milliseconds 250
+        }
+    }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $runtime = Join-Path $root "runtime-windows-x64-$($assets.runtime.sha256)"
+    $app = Join-Path $root "$($manifest.version)-windows-x64"
+    Install-Archive $assets.runtime 'ct-runtime-windows-x64.zip' $runtime 'python.exe'
+    Install-Archive $assets.app 'ct-image-compare-windows-x64.zip' $app 'open_ct.py'
+    $lock.Dispose()
+    $lock = $null
+    & (Join-Path $runtime 'python.exe') -B -X utf8 (Join-Path $app 'open_ct.py') --patient $manifest.version @patientArgs
+    $exitCode = $LASTEXITCODE
+} catch {
+    [Console]::Error.WriteLine("打开失败。$($_.Exception.Message.Split([char]10)[0])")
 } finally {
-    [Console]::OutputEncoding = $previousEncoding
-    Remove-Item -LiteralPath $temp -Recurse -ErrorAction SilentlyContinue
+    if ($lock) { $lock.Dispose() }
+    if ($temp) {
+        try { [IO.Directory]::Delete($temp, $true) } catch [IO.IOException] {} catch [UnauthorizedAccessException] {}
+    }
+    [Console]::OutputEncoding = $encoding
 }
-exit $result
+exit $exitCode
